@@ -1,8 +1,11 @@
 package com.studynotes.app.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -12,6 +15,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -101,21 +105,36 @@ private val OledColorScheme = darkColorScheme(
     surfaceContainerHighest = OledSurfaceContainerHighest
 )
 
+/**
+ * The app's theme. [settings] decides the mode (light, dark or the phone's), the colour style, the
+ * accent, and whether the phone's own wallpaper colours are used on Android 12 and up.
+ */
 @Composable
 fun StudyNotesTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    settings: ThemeSettings = ThemeSettings(),
     content: @Composable () -> Unit
 ) {
+    val themeMode = settings.mode
     val darkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colorScheme = if (darkTheme) OledColorScheme else PaperColorScheme
-    val glass = if (darkTheme) {
-        GlassColors(container = GlassDark, border = GlassDarkBorder)
-    } else {
-        GlassColors(container = GlassLight, border = GlassLightBorder)
+    val context = LocalContext.current
+    val fromSystem = settings.dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colorScheme = when {
+        fromSystem -> if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        settings.style == ColorStyle.ORIGINAL -> if (darkTheme) OledColorScheme else PaperColorScheme
+        else -> ThemePalettes.scheme(settings.accent, settings.style, darkTheme)
+    }
+    // The glass follows the scheme it sits on, so a recoloured app never keeps a warm brown glass.
+    val glass = when {
+        fromSystem || settings.style != ColorStyle.ORIGINAL -> GlassColors(
+            container = colorScheme.surface.copy(alpha = if (darkTheme) 0.62f else 0.72f),
+            border = colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
+        darkTheme -> GlassColors(container = GlassDark, border = GlassDarkBorder)
+        else -> GlassColors(container = GlassLight, border = GlassLightBorder)
     }
 
     val view = LocalView.current

@@ -4,7 +4,7 @@ import java.util.UUID
 
 enum class PenType { BALLPOINT, FOUNTAIN, HIGHLIGHTER }
 
-enum class ViewMode { GRID, LIST }
+enum class ViewMode { GRID, GALLERY, LIST, COLUMNS, TIMELINE }
 
 enum class EraserMode { STROKE, AREA }
 

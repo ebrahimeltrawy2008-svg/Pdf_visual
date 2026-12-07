@@ -22,7 +22,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.studynotes.app.data.model.defaultPalettes
 import com.studynotes.app.data.model.defaultSizePresets
 import com.studynotes.app.ui.AppNavigation
+import com.studynotes.app.ui.theme.ColorStyle
+import com.studynotes.app.ui.theme.DefaultAccent
 import com.studynotes.app.ui.theme.StudyNotesTheme
+import com.studynotes.app.ui.theme.ThemeSettings
 import com.studynotes.app.ui.theme.ThemeMode
 import com.studynotes.app.ui.viewer.LocalPalettes
 import com.studynotes.app.ui.viewer.LocalRecentColors
@@ -105,6 +108,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIncomingIntent(intent)
         setContent {
             val themeMode by app.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            val colorStyle by app.settings.colorStyle.collectAsStateWithLifecycle(initialValue = ColorStyle.ORIGINAL)
+            val accent by app.settings.accentColor.collectAsStateWithLifecycle(initialValue = DefaultAccent)
+            val dynamicColor by app.settings.dynamicColor.collectAsStateWithLifecycle(initialValue = false)
             val sizePresets by app.settings.sizePresets.collectAsStateWithLifecycle(initialValue = defaultSizePresets())
             val palettes by app.settings.paletteOverrides.collectAsStateWithLifecycle(initialValue = defaultPalettes())
             val recentColors by app.settings.recentColors.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -124,7 +130,14 @@ class MainActivity : ComponentActivity() {
                     scope.launch { app.settings.addRecentColor(argb) }
                 }
             }
-            StudyNotesTheme(themeMode = themeMode) {
+            StudyNotesTheme(
+                settings = ThemeSettings(
+                    mode = themeMode,
+                    style = colorStyle,
+                    accent = accent,
+                    dynamic = dynamicColor
+                )
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background

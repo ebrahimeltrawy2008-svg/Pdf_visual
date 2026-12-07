@@ -11,6 +11,8 @@ import com.studynotes.app.data.AppRepository
 import com.studynotes.app.data.SettingsRepository
 import com.studynotes.app.data.local.entity.DocumentEntity
 import com.studynotes.app.data.local.entity.FolderEntity
+import com.studynotes.app.data.model.LibraryGroup
+import com.studynotes.app.data.model.LibrarySort
 import com.studynotes.app.data.model.ViewMode
 import com.studynotes.app.ui.theme.ThemeMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,6 +35,9 @@ data class HomeUiState(
     val documents: List<DocumentEntity> = emptyList(),
     val query: String = "",
     val viewMode: ViewMode = ViewMode.GRID,
+    val libraryGroup: LibraryGroup = LibraryGroup.NONE,
+    val librarySort: LibrarySort = LibrarySort.NAME,
+    val librarySortDescending: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val isImporting: Boolean = false
 ) {
@@ -89,19 +94,36 @@ class HomeViewModel(
         Core(id, q, c.first, c.second, crumbs)
     }
 
+    private data class LibraryPrefs(
+        val view: ViewMode,
+        val group: LibraryGroup,
+        val sort: LibrarySort,
+        val descending: Boolean
+    )
+
+    private val libraryPrefs: Flow<LibraryPrefs> = combine(
+        settings.viewMode,
+        settings.libraryGroup,
+        settings.librarySort,
+        settings.librarySortDescending
+    ) { view, group, sort, descending -> LibraryPrefs(view, group, sort, descending) }
+
     val uiState: StateFlow<HomeUiState> = combine(
         core,
-        settings.viewMode,
+        libraryPrefs,
         settings.themeMode,
         importing
-    ) { c, view, theme, isImporting ->
+    ) { c, prefs, theme, isImporting ->
         HomeUiState(
             currentFolderId = c.folderId,
             breadcrumbs = c.crumbs,
             folders = c.folders,
             documents = c.documents,
             query = c.query,
-            viewMode = view,
+            viewMode = prefs.view,
+            libraryGroup = prefs.group,
+            librarySort = prefs.sort,
+            librarySortDescending = prefs.descending,
             themeMode = theme,
             isImporting = isImporting
         )
@@ -142,8 +164,18 @@ class HomeViewModel(
         viewModelScope.launch { settings.setViewMode(mode) }
     }
 
-    fun toggleViewMode() {
-        setViewMode(if (uiState.value.viewMode == ViewMode.GRID) ViewMode.LIST else ViewMode.GRID)
+    fun setLibraryGroup(group: LibraryGroup) {
+        viewModelScope.launch { settings.setLibraryGroup(group) }
+    }
+
+    fun setLibrarySort(sort: LibrarySort) {
+        viewModelScope.launch { settings.setLibrarySort(sort, uiState.value.librarySortDescending) }
+    }
+
+    fun toggleLibrarySortDirection() {
+        viewModelScope.launch {
+            settings.setLibrarySort(uiState.value.librarySort, !uiState.value.librarySortDescending)
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {

@@ -5,10 +5,13 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.studynotes.app.data.model.LibraryGroup
+import com.studynotes.app.data.model.LibrarySort
 import com.studynotes.app.data.model.QuickSlot
 import com.studynotes.app.data.model.ToolbarEdge
 import com.studynotes.app.data.model.defaultQuickSlots
@@ -18,6 +21,8 @@ import com.studynotes.app.data.model.defaultSizePresets
 import com.studynotes.app.data.model.EraserMode
 import com.studynotes.app.data.model.ToolState
 import com.studynotes.app.data.model.ViewMode
+import com.studynotes.app.ui.theme.ColorStyle
+import com.studynotes.app.ui.theme.DefaultAccent
 import com.studynotes.app.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -33,6 +38,13 @@ class SettingsRepository(context: Context) {
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
         val VIEW = stringPreferencesKey("view_mode")
+        val LIBRARY_GROUP = stringPreferencesKey("library_group")
+        val LIBRARY_SORT = stringPreferencesKey("library_sort")
+        val LIBRARY_SORT_DESC = booleanPreferencesKey("library_sort_desc")
+        val COLOR_STYLE = stringPreferencesKey("color_style")
+        val ACCENT = intPreferencesKey("accent_color")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val GLASS_BLUR = booleanPreferencesKey("glass_blur")
         val TOOLBAR_EDGE = stringPreferencesKey("toolbar_edge")
         val QUICK_SLOTS = stringPreferencesKey("quick_slots")
         val QUICK_X = floatPreferencesKey("quick_x")
@@ -62,6 +74,34 @@ class SettingsRepository(context: Context) {
     val viewMode: Flow<ViewMode> = data.map { prefs ->
         prefs[Keys.VIEW]?.let { runCatching { ViewMode.valueOf(it) }.getOrNull() } ?: ViewMode.GRID
     }.distinctUntilChanged()
+
+    val libraryGroup: Flow<LibraryGroup> = data.map { prefs ->
+        prefs[Keys.LIBRARY_GROUP]?.let { runCatching { LibraryGroup.valueOf(it) }.getOrNull() }
+            ?: LibraryGroup.NONE
+    }.distinctUntilChanged()
+
+    val librarySort: Flow<LibrarySort> = data.map { prefs ->
+        prefs[Keys.LIBRARY_SORT]?.let { runCatching { LibrarySort.valueOf(it) }.getOrNull() }
+            ?: LibrarySort.NAME
+    }.distinctUntilChanged()
+
+    val librarySortDescending: Flow<Boolean> = data.map { prefs ->
+        prefs[Keys.LIBRARY_SORT_DESC] ?: false
+    }.distinctUntilChanged()
+
+    val colorStyle: Flow<ColorStyle> = data.map { prefs ->
+        prefs[Keys.COLOR_STYLE]?.let { runCatching { ColorStyle.valueOf(it) }.getOrNull() }
+            ?: ColorStyle.ORIGINAL
+    }.distinctUntilChanged()
+
+    val accentColor: Flow<Int> = data.map { prefs -> prefs[Keys.ACCENT] ?: DefaultAccent }
+        .distinctUntilChanged()
+
+    val dynamicColor: Flow<Boolean> = data.map { prefs -> prefs[Keys.DYNAMIC_COLOR] ?: false }
+        .distinctUntilChanged()
+
+    val glassBlur: Flow<Boolean> = data.map { prefs -> prefs[Keys.GLASS_BLUR] ?: true }
+        .distinctUntilChanged()
 
     val toolbarEdge: Flow<ToolbarEdge> = data.map { prefs ->
         prefs[Keys.TOOLBAR_EDGE]?.let { runCatching { ToolbarEdge.valueOf(it) }.getOrNull() } ?: ToolbarEdge.TOP
@@ -266,6 +306,33 @@ class SettingsRepository(context: Context) {
 
     suspend fun setViewMode(mode: ViewMode) {
         store.edit { it[Keys.VIEW] = mode.name }
+    }
+
+    suspend fun setLibraryGroup(group: LibraryGroup) {
+        store.edit { it[Keys.LIBRARY_GROUP] = group.name }
+    }
+
+    suspend fun setLibrarySort(sort: LibrarySort, descending: Boolean) {
+        store.edit {
+            it[Keys.LIBRARY_SORT] = sort.name
+            it[Keys.LIBRARY_SORT_DESC] = descending
+        }
+    }
+
+    suspend fun setColorStyle(style: ColorStyle) {
+        store.edit { it[Keys.COLOR_STYLE] = style.name }
+    }
+
+    suspend fun setAccentColor(argb: Int) {
+        store.edit { it[Keys.ACCENT] = argb }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        store.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setGlassBlur(enabled: Boolean) {
+        store.edit { it[Keys.GLASS_BLUR] = enabled }
     }
 
     private companion object {

@@ -108,6 +108,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.studynotes.app.ui.components.BookmarksListDialog
+import com.studynotes.app.ui.components.glassBackdrop
 import com.studynotes.app.ui.components.PageBookmarksDialog
 import com.studynotes.app.ui.components.StudyPageDialog
 import com.studynotes.app.R
@@ -168,6 +169,7 @@ fun PdfViewerScreen(
     val revealed by viewModel.revealedTapeIds.collectAsStateWithLifecycle()
     val clipboardCount by viewModel.clipboardCount.collectAsStateWithLifecycle()
     val thumbDirty by viewModel.thumbDirty.collectAsStateWithLifecycle()
+    val glassBlur by settings.glassBlur.collectAsStateWithLifecycle(initialValue = true)
     val bookmarkCategories by viewModel.bookmarkCategories.collectAsStateWithLifecycle()
     val pageBookmarks by viewModel.pageBookmarks.collectAsStateWithLifecycle()
     val exportState by viewModel.exportState.collectAsStateWithLifecycle()
@@ -615,7 +617,9 @@ fun PdfViewerScreen(
                 insetTop = insetTop,
                 insetRight = insetRight,
                 insetBottom = insetBottom,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .glassBackdrop(blur = glassBlur && showPages)
             )
 
             val editor = textEditor

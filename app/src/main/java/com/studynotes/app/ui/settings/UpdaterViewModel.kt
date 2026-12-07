@@ -39,6 +39,7 @@ class UpdaterViewModel(private val repository: UpdateRepository) : ViewModel() {
 
     /** Piece 1: ask GitHub for the latest release and compare it with the installed version. */
     fun checkForUpdate() {
+        if (!com.studynotes.app.BuildFeatures.UPDATER) return
         val phase = _state.value.phase
         if (phase == UpdatePhase.CHECKING || phase == UpdatePhase.DOWNLOADING) return
         _state.update { it.copy(phase = UpdatePhase.CHECKING, error = null, release = null, apkPath = null) }

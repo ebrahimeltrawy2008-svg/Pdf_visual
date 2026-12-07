@@ -160,6 +160,31 @@ fun HomeScreen(
 
     val labelEdit = stringResource(R.string.edit)
     val labelRename = stringResource(R.string.rename)
+    val documentsHeader = stringResource(R.string.documents_section)
+    val libraryLabels = LibraryLabels(
+        today = stringResource(R.string.group_today),
+        yesterday = stringResource(R.string.group_yesterday),
+        thisWeek = stringResource(R.string.group_this_week),
+        thisMonth = stringResource(R.string.group_this_month),
+        older = stringResource(R.string.group_older),
+        pdf = stringResource(R.string.group_pdf),
+        note = stringResource(R.string.group_note)
+    )
+    val documentSections = remember(
+        state.documents,
+        state.libraryGroup,
+        state.librarySort,
+        state.librarySortDescending,
+        libraryLabels
+    ) {
+        librarySections(
+            documents = state.documents,
+            group = state.libraryGroup,
+            sort = state.librarySort,
+            descending = state.librarySortDescending,
+            labels = libraryLabels
+        )
+    }
     val labelMove = stringResource(R.string.move)
     val labelDelete = stringResource(R.string.delete)
 
@@ -187,13 +212,16 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.toggleViewMode() }) {
-                        if (state.viewMode == ViewMode.GRID) {
-                            Icon(Icons.Rounded.ViewList, contentDescription = stringResource(R.string.switch_to_list))
-                        } else {
-                            Icon(Icons.Rounded.GridView, contentDescription = stringResource(R.string.switch_to_grid))
-                        }
-                    }
+                    LibraryViewMenu(
+                        mode = state.viewMode,
+                        group = state.libraryGroup,
+                        sort = state.librarySort,
+                        descending = state.librarySortDescending,
+                        onMode = viewModel::setViewMode,
+                        onGroup = viewModel::setLibraryGroup,
+                        onSort = viewModel::setLibrarySort,
+                        onToggleDirection = viewModel::toggleLibrarySortDirection
+                    )
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings))
                     }
@@ -321,7 +349,7 @@ fun HomeScreen(
             } else {
               Box(Modifier.weight(1f)) {
                 LazyVerticalGrid(
-                    columns = if (state.viewMode == ViewMode.GRID) GridCells.Adaptive(168.dp) else GridCells.Fixed(1),
+                    columns = libraryColumns(state.viewMode),
                     state = gridState,
                     modifier = Modifier
                         .fillMaxSize()
@@ -369,7 +397,7 @@ fun HomeScreen(
                                 hovered = selection.carrying && selection.hoverFolderId == folder.id,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            if (state.viewMode == ViewMode.GRID) {
+                            if (state.viewMode.usesCards()) {
                                 FolderGridCard(
                                     folder = folder,
                                     actions = actions,
@@ -386,11 +414,11 @@ fun HomeScreen(
                             }
                         }
                     }
-                    if (state.documents.isNotEmpty()) {
-                        item(key = "header-documents", span = { GridItemSpan(maxLineSpan) }) {
-                            SectionHeader(stringResource(R.string.documents_section))
+                    documentSections.forEachIndexed { sectionIndex, section ->
+                        item(key = "h$sectionIndex", span = { GridItemSpan(maxLineSpan) }) {
+                            SectionHeader(section.title ?: documentsHeader)
                         }
-                        items(state.documents, key = { "d${it.id}" }) { document ->
+                        items(section.documents, key = { "d${it.id}" }) { document ->
                             val actions = listOf(
                                 MenuAction(labelRename, Icons.Rounded.Edit) { dialog = HomeDialog.RenameDocument(document) },
                                 MenuAction(labelMove, Icons.Rounded.DriveFileMove) { dialog = HomeDialog.MoveDocument(document) },
@@ -403,24 +431,33 @@ fun HomeScreen(
                                 hovered = false,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            if (state.viewMode == ViewMode.GRID) {
-                                DocumentGridCard(
+                            val openDocument = {
+                                if (selection.selected.isNotEmpty()) selection.toggle(document.id)
+                                else onOpenDocument(document.id)
+                            }
+                            val indexInSection = section.documents.indexOf(document)
+                            when {
+                                state.viewMode.usesCards() -> DocumentGridCard(
                                     document = document,
                                     actions = actions,
-                                    onClick = {
-                                        if (selection.selected.isNotEmpty()) selection.toggle(document.id)
-                                        else onOpenDocument(document.id)
-                                    },
+                                    onClick = openDocument,
                                     modifier = docOverlay
                                 )
-                            } else {
-                                DocumentListRow(
+                                state.viewMode == ViewMode.TIMELINE -> TimelineRow(
+                                    first = indexInSection == 0,
+                                    last = indexInSection == section.documents.lastIndex,
+                                    modifier = docOverlay
+                                ) {
+                                    DocumentListRow(
+                                        document = document,
+                                        actions = actions,
+                                        onClick = openDocument
+                                    )
+                                }
+                                else -> DocumentListRow(
                                     document = document,
                                     actions = actions,
-                                    onClick = {
-                                        if (selection.selected.isNotEmpty()) selection.toggle(document.id)
-                                        else onOpenDocument(document.id)
-                                    },
+                                    onClick = openDocument,
                                     modifier = docOverlay
                                 )
                             }
