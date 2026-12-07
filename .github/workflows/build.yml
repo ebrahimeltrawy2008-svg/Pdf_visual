@@ -1,3 +1,5 @@
+# .github/workflows/build.yml
+
 name: Android CI
 
 on:
@@ -68,7 +70,7 @@ jobs:
 
       # The in-app updater reads https://api.github.com/repos/ebrahimeltrawy2008-svg/PDF/releases/latest
       # and downloads the .apk asset of that release. So every build publishes a Release here.
-      # The tag is "v" + versionName, i.e. v1.0.<run number>, which is exactly what app/build.gradle.kts sets.
+      # The tag is "v" + versionName, i.e. v1.0., which is exactly what app/build.gradle.kts sets.
       - name: Publish release on GitHub
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -85,7 +87,8 @@ jobs:
           gh release create "$TAG" "$APK_PATH#StudyNotes-${VERSION_NAME}.apk" \
             --title "Study Notes ${VERSION_NAME}" \
             --notes "Automatic build ${GITHUB_RUN_NUMBER} from commit ${GITHUB_SHA}" \
-            --latest
+            --latest=false \
+            --prerelease
 
       - name: Remove signing key from the runner
         if: always()
