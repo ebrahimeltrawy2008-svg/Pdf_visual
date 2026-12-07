@@ -13,7 +13,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.studynotes.app"
+        applicationId = "com.studynotes.visual"
         minSdk = 26
         targetSdk = 34
         // Every CI run gets a higher versionCode, so a new build always installs over the previous one.

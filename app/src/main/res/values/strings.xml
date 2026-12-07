@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">TNotes</string>
+    <string name="app_name">StudyNotes Visual</string>
     <string name="home_title">My Library</string>
     <string name="search_hint">Search folders and PDFs</string>
     <string name="clear_search">Clear search</string>
