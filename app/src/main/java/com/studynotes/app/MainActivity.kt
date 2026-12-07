@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
             val colorStyle by app.settings.colorStyle.collectAsStateWithLifecycle(initialValue = ColorStyle.ORIGINAL)
             val accent by app.settings.accentColor.collectAsStateWithLifecycle(initialValue = DefaultAccent)
             val dynamicColor by app.settings.dynamicColor.collectAsStateWithLifecycle(initialValue = false)
+            val glassOn by app.settings.glassBlur.collectAsStateWithLifecycle(initialValue = true)
             val sizePresets by app.settings.sizePresets.collectAsStateWithLifecycle(initialValue = defaultSizePresets())
             val palettes by app.settings.paletteOverrides.collectAsStateWithLifecycle(initialValue = defaultPalettes())
             val recentColors by app.settings.recentColors.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -135,7 +136,8 @@ class MainActivity : ComponentActivity() {
                     mode = themeMode,
                     style = colorStyle,
                     accent = accent,
-                    dynamic = dynamicColor
+                    dynamic = dynamicColor,
+                    glass = glassOn
                 )
             ) {
                 Surface(

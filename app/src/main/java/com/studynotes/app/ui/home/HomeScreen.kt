@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -107,6 +108,7 @@ private sealed interface HomeDialog {
     data object MoveSelected : HomeDialog
     data class DeleteFolder(val folder: FolderEntity) : HomeDialog
     data class DeleteDocument(val document: DocumentEntity) : HomeDialog
+    data class PreviewDocument(val document: DocumentEntity) : HomeDialog
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -160,6 +162,7 @@ fun HomeScreen(
 
     val labelEdit = stringResource(R.string.edit)
     val labelRename = stringResource(R.string.rename)
+    val labelPreview = stringResource(R.string.preview)
     val documentsHeader = stringResource(R.string.documents_section)
     val libraryLabels = LibraryLabels(
         today = stringResource(R.string.group_today),
@@ -420,6 +423,9 @@ fun HomeScreen(
                         }
                         items(section.documents, key = { "d${it.id}" }) { document ->
                             val actions = listOf(
+                                MenuAction(labelPreview, Icons.Rounded.Visibility) {
+                                    dialog = HomeDialog.PreviewDocument(document)
+                                },
                                 MenuAction(labelRename, Icons.Rounded.Edit) { dialog = HomeDialog.RenameDocument(document) },
                                 MenuAction(labelMove, Icons.Rounded.DriveFileMove) { dialog = HomeDialog.MoveDocument(document) },
                                 MenuAction(labelDelete, Icons.Rounded.Delete, isDestructive = true) {
@@ -589,6 +595,14 @@ fun HomeScreen(
             onConfirm = { deleteContents ->
                 viewModel.deleteFolder(current.folder.id, deleteContents)
                 dialog = HomeDialog.None
+            }
+        )
+        is HomeDialog.PreviewDocument -> QuickPreviewDialog(
+            document = current.document,
+            onDismiss = { dialog = HomeDialog.None },
+            onOpen = {
+                dialog = HomeDialog.None
+                onOpenDocument(current.document.id)
             }
         )
         is HomeDialog.DeleteDocument -> ConfirmDeleteDialog(

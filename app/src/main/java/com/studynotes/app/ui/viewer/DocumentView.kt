@@ -86,7 +86,7 @@ class DocumentView @JvmOverloads constructor(
 
     // ---------- Internal types ----------
 
-    private enum class Mode { NONE, DRAW, SCROLL, GESTURE, BUTTON, HANDLE }
+    private enum class Mode { NONE, DRAW, SCROLL, GESTURE, BUTTON, HANDLE, MINIMAP }
     private enum class Kind { STYLUS, FINGER, PALM }
 
     private class DetailTile(
@@ -157,6 +157,12 @@ class DocumentView @JvmOverloads constructor(
     private var pageW = 0f
     private var pageHeights = FloatArray(0)
     private var pageTops = FloatArray(0)
+    /** Doc-space left edge of every page: one column, or two when the reader asks for a spread. */
+    private var pageLefts = FloatArray(0)
+    /** SINGLE, TWO_PAGE or COVER. */
+    private var pageViewMode = "SINGLE"
+    /** Whole-page flipping is off: the reader scrolls freely. */
+    private val pagedScroll = false
     private var docH = 0f
     private var baseWidthPx = 0
     private var pendingInitialPage = -1
@@ -364,11 +370,190 @@ class DocumentView @JvmOverloads constructor(
         scheduleDetail()
     }
 
+    /** Reports the zoom factor after every change, so a zoom control outside the canvas can follow it. */
+    var zoomListener: ((Float) -> Unit)? = null
+
+    /**
+     * Extra room below the normal minimum zoom. "Fit page" and "fit height" have to go under it to
+     * show a whole page, and it is put back to 1 when the reader zooms in again.
+     */
+    private var zoomFloor = 1f
+
+    fun currentZoom(): Float = zoom
+
+    /** Zooms to [target] around the middle of the view, keeping the page under it in place. */
+    fun zoomTo(target: Float) {
+        val old = zoom
+        val new = target.coerceIn(min(minZoom, zoomFloor), MAX_ZOOM)
+        if (abs(new - old) < 0.001f) return
+        val fx = viewL + viewW / 2f
+        val fy = viewT + viewH / 2f
+        val docFx = (fx - tx) / old
+        val docFy = (fy - ty) / old
+        tx = fx - docFx * new
+        ty = fy - docFy * new
+        zoom = new
+        scroller.forceFinished(true)
+        flinging = false
+        clampTransform()
+        invalidate()
+        scheduleDetail()
+        zoomListener?.invoke(zoom)
+    }
+
+    fun zoomBy(factor: Float) {
+        if (factor > 1f) zoomFloor = 1f
+        zoomTo(zoom * factor)
+    }
+
+    /** The page in the middle of the viewport, or -1 when nothing is laid out yet. */
+    private fun visiblePage(): Int {
+        if (pageCount == 0 || pageW <= 0f) return -1
+        return pageIndexAtDocY(docY(viewT + viewH / 2f))
+    }
+
+    /** Page width fills the view: this is the app's normal reading size. */
+    fun fitWidth() {
+        zoomFloor = 1f
+        zoomTo(1f)
+    }
+
+    /** The whole page is visible at once. */
+    fun fitPage() {
+        val p = visiblePage()
+        if (p < 0) return
+        val height = pageHeights[p] + 2f * pagePad
+        zoomFloor = (viewH / height).coerceIn(MIN_FIT_ZOOM, 1f)
+        zoomTo(zoomFloor)
+    }
+
+    /** The page fills the view from top to bottom, wider than the screen if it has to be. */
+    fun fitHeight() {
+        val p = visiblePage()
+        if (p < 0) return
+        zoomFloor = (viewH / pageHeights[p]).coerceIn(MIN_FIT_ZOOM, MAX_ZOOM)
+        zoomTo(zoomFloor)
+    }
+
+    // ---- Minimap ----
+
+    private var minimapEnabled = true
+    private val minimapTrack = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val minimapPage = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val minimapView = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val minimapRect = RectF()
+
+    fun setMinimapVisible(visible: Boolean) {
+        if (minimapEnabled == visible) return
+        minimapEnabled = visible
+        invalidate()
+    }
+
+    /**
+     * The little map of the whole document down the right edge. It is only drawn when there is more
+     * than a screen to scroll through, and dragging on it moves the page.
+     */
+    private fun minimapBounds(): RectF? {
+        if (!minimapEnabled || pageCount == 0 || docH * zoom <= viewH + 1f) return null
+        val width = 14f * density
+        val height = min(viewH * 0.55f, 300f * density)
+        val right = viewR - 8f * density
+        val top = viewT + (viewH - height) / 2f
+        minimapRect.set(right - width, top, right, top + height)
+        return minimapRect
+    }
+
+    private fun drawMinimap(canvas: Canvas) {
+        val bounds = minimapBounds() ?: return
+        minimapTrack.color = 0x33000000
+        canvas.drawRoundRect(bounds, 7f * density, 7f * density, minimapTrack)
+        val scale = bounds.height() / (docH * zoom)
+        // One block per page, so the shape of the document is readable at a glance.
+        minimapPage.color = 0x55FFFFFF
+        for (i in 0 until pageCount) {
+            val top = bounds.top + (pageTops[i] * zoom) * scale
+            val bottom = bounds.top + ((pageTops[i] + pageHeights[i]) * zoom) * scale
+            if (bottom - top < 1f) continue
+            canvas.drawRect(bounds.left + 2f * density, top, bounds.right - 2f * density, bottom - 1f, minimapPage)
+        }
+        val viewTop = bounds.top + ((-ty) * scale)
+        val viewHeight = (viewH * scale).coerceAtLeast(10f * density)
+        minimapView.color = 0x99FFFFFF.toInt()
+        canvas.drawRoundRect(
+            bounds.left,
+            viewTop.coerceIn(bounds.top, bounds.bottom - viewHeight),
+            bounds.right,
+            (viewTop.coerceIn(bounds.top, bounds.bottom - viewHeight) + viewHeight).coerceAtMost(bounds.bottom),
+            6f * density,
+            6f * density,
+            minimapView
+        )
+    }
+
+    /** Moves the page so the tapped point on the minimap is in the middle of the screen. */
+    private fun scrollFromMinimap(y: Float) {
+        val bounds = minimapBounds() ?: return
+        val fraction = ((y - bounds.top) / bounds.height()).coerceIn(0f, 1f)
+        ty = viewT + viewH / 2f - fraction * docH * zoom
+        clampTransform()
+        invalidate()
+        scheduleDetail()
+    }
+
+    /** Called when an auto-scroll reaches the end of the document. */
+    var autoscrollEndListener: (() -> Unit)? = null
+
+    private var autoscrollSpeed = 0f
+    private var autoscrollLastAt = 0L
+
+    /**
+     * Scrolls on its own at [speed] screen pixels per second, for reading hands-free. Passing 0 stops
+     * it. It stops by itself at the end of the document and says so once.
+     */
+    fun setAutoscroll(speed: Float) {
+        if (speed <= 0f) {
+            if (autoscrollSpeed <= 0f) return
+            autoscrollSpeed = 0f
+            removeCallbacks(autoscrollRunnable)
+            return
+        }
+        val was = autoscrollSpeed > 0f
+        autoscrollSpeed = speed
+        if (!was) {
+            autoscrollLastAt = SystemClock.elapsedRealtime()
+            postOnAnimation(autoscrollRunnable)
+        }
+    }
+
+    fun isAutoscrolling(): Boolean = autoscrollSpeed > 0f
+
+    private val autoscrollRunnable = object : Runnable {
+        override fun run() {
+            if (autoscrollSpeed <= 0f) return
+            val now = SystemClock.elapsedRealtime()
+            val dt = ((now - autoscrollLastAt).coerceIn(0L, 64L)) / 1000f
+            autoscrollLastAt = now
+            if (!flinging) {
+                ty -= autoscrollSpeed * dt
+                clampTransform()
+                invalidate()
+                scheduleDetail()
+            }
+            val end = viewB - docH * zoom
+            if (docH * zoom > viewH && ty <= end + 0.5f) {
+                autoscrollSpeed = 0f
+                autoscrollEndListener?.invoke()
+                return
+            }
+            postOnAnimation(this)
+        }
+    }
+
     /** True when the point is on the empty background beside or below/above the pages (only possible when zoomed out). */
     private fun isInEmptyMargin(x: Float, y: Float): Boolean {
         if (minZoom >= 1f || zoom >= 1f) return false
         val pageLeft = tx + pagePad * zoom
-        val pageRight = tx + (pagePad + pageW) * zoom
+        val pageRight = tx + (viewW - pagePad) * zoom
         return x < pageLeft || x > pageRight || y < ty || y > ty + docH * zoom
     }
 
@@ -540,7 +725,9 @@ class DocumentView @JvmOverloads constructor(
             docH = 0f
             return
         }
-        val newPageW = max(1f, w - 2f * pagePad)
+        val columns = 1
+        val available = w - 2f * pagePad
+        val newPageW = max(1f, if (columns == 1) available else (available - pageGap) / 2f)
         if (newPageW != pageW) {
             ink.clearCache()
             details.clear()
@@ -552,10 +739,28 @@ class DocumentView @JvmOverloads constructor(
             pageW * size.height / size.width
         }
         pageTops = FloatArray(pageCount)
+        pageLefts = FloatArray(pageCount)
         var y = pagePad
-        for (i in 0 until pageCount) {
-            pageTops[i] = y
-            y += pageHeights[i] + pageGap
+        var start = 0
+        if (false) {
+            // The cover sits on the first screen by itself, centred like a book's front page.
+            pageTops[0] = y
+            pageLefts[0] = pagePad + (available - pageW) / 2f
+            y += pageHeights[0] + pageGap
+            start = 1
+        }
+        var i = start
+        while (i < pageCount) {
+            val first = i
+            val last = min(pageCount - 1, i + columns - 1)
+            var rowHeight = 0f
+            for (k in first..last) rowHeight = max(rowHeight, pageHeights[k])
+            for (k in first..last) {
+                pageTops[k] = y
+                pageLefts[k] = if (columns == 1) pagePad else pagePad + (k - first) * (pageW + pageGap)
+            }
+            y += rowHeight + pageGap
+            i = last + 1
         }
         docH = y - pageGap + pagePad
         // Bucketed so a changing page width does not render a new set of bitmaps for every pixel of change.
@@ -571,7 +776,7 @@ class DocumentView @JvmOverloads constructor(
     }
 
     private fun clampTransform() {
-        zoom = zoom.coerceIn(minZoom, MAX_ZOOM)
+        zoom = zoom.coerceIn(min(minZoom, zoomFloor), MAX_ZOOM)
         val contentW = viewW * zoom
         val contentH = docH * zoom
         tx = when {
@@ -585,6 +790,23 @@ class DocumentView @JvmOverloads constructor(
 
     private fun docX(sx: Float) = (sx - tx) / zoom
     private fun docY(sy: Float) = (sy - ty) / zoom
+
+    /**
+     * Which page a point in document space lands on. With two pages in a row the row comes from the
+     * vertical position and the column from the horizontal one.
+     */
+    private fun pageAt(docX: Float, docY: Float): Int {
+        val row = pageIndexAtDocY(docY)
+        if (row < 0) return -1
+        var first = row
+        while (first > 0 && abs(pageTops[first - 1] - pageTops[row]) < 0.01f) first--
+        var last = row
+        while (last + 1 < pageCount && abs(pageTops[last + 1] - pageTops[row]) < 0.01f) last++
+        for (k in first..last) {
+            if (docX >= pageLefts[k] - pageGap / 2f && docX <= pageLefts[k] + pageW + pageGap / 2f) return k
+        }
+        return row
+    }
 
     private fun pageIndexAtDocY(y: Float): Int {
         if (pageCount == 0 || pageTops.size < pageCount || pageHeights.size < pageCount) return -1
@@ -630,6 +852,7 @@ class DocumentView @JvmOverloads constructor(
         reportVisiblePage()
         val laserShown = drawLaser(canvas, now)
         drawEraserCursor(canvas)
+        drawMinimap(canvas)
         if (tapeAnimating || laserShown) postInvalidateOnAnimation()
         if (tx != notifiedTx || ty != notifiedTy || zoom != notifiedZoom) {
             notifiedTx = tx
@@ -645,7 +868,7 @@ class DocumentView @JvmOverloads constructor(
      */
     fun textScreenFrame(page: Int, nx: Float, ny: Float, nWidth: Float, size: Float): FloatArray? {
         if (page < 0 || page >= pageTops.size || pageW <= 0f) return null
-        val sx = pagePad * zoom + tx
+        val sx = pageLefts[page] * zoom + tx
         val sy = pageTops[page] * zoom + ty
         return floatArrayOf(
             sx + nx * pageW * zoom,
@@ -664,7 +887,7 @@ class DocumentView @JvmOverloads constructor(
 
     private fun drawPage(canvas: Canvas, src: PdfPageSource, i: Int) {
         val ph = pageHeights[i]
-        val sx = pagePad * zoom + tx
+        val sx = pageLefts[i] * zoom + tx
         val sy = pageTops[i] * zoom + ty
         val sw = pageW * zoom
         val sh = ph * zoom
@@ -986,7 +1209,7 @@ class DocumentView @JvmOverloads constructor(
             if (key < first - 1 || key > last + 1) tileIter.remove()
         }
         for (i in first..last) {
-            val sx = pagePad * zoom + tx
+            val sx = pageLefts[i] * zoom + tx
             val sy = pageTops[i] * zoom + ty
             val sw = pageW * zoom
             val sh = pageHeights[i] * zoom
@@ -1050,13 +1273,33 @@ class DocumentView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                // A hand on the page means the reader is taking over from the auto-scroll.
+                stopAutoscrollForTouch()
+                val map = minimapBounds()
+                if (map != null && event.x >= map.left - 8f * density && event.x <= map.right + 8f * density &&
+                    event.y >= map.top && event.y <= map.bottom
+                ) {
+                    mode = Mode.MINIMAP
+                    activePointerId = event.getPointerId(0)
+                    scrollFromMinimap(event.y)
+                    return true
+                }
                 onFirstPointerDown(event)
             }
+            MotionEvent.ACTION_MOVE -> if (mode == Mode.MINIMAP) {
+                scrollFromMinimap(event.getY(event.findPointerIndex(activePointerId).coerceAtLeast(0)))
+                return true
+            } else {
+                onMove(event)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (mode == Mode.MINIMAP) {
+                mode = Mode.NONE
+                return true
+            } else {
+                onUp(event, event.actionMasked == MotionEvent.ACTION_CANCEL)
+            }
             MotionEvent.ACTION_POINTER_DOWN -> onExtraPointerDown(event)
-            MotionEvent.ACTION_MOVE -> onMove(event)
             MotionEvent.ACTION_POINTER_UP -> onExtraPointerUp(event)
-            MotionEvent.ACTION_UP -> onUp(event, false)
-            MotionEvent.ACTION_CANCEL -> onUp(event, true)
         }
         return true
     }
@@ -1143,6 +1386,7 @@ class DocumentView @JvmOverloads constructor(
             return
         }
         when (mode) {
+            Mode.MINIMAP -> Unit // handled in onTouchEvent
             Mode.DRAW -> when {
                 kind == Kind.STYLUS && drawingKind != Kind.STYLUS -> {
                     cancelDrawing()
@@ -1169,6 +1413,7 @@ class DocumentView @JvmOverloads constructor(
 
     private fun onMove(event: MotionEvent) {
         when (mode) {
+            Mode.MINIMAP -> Unit // handled in onTouchEvent
             Mode.DRAW -> {
                 val idx = event.findPointerIndex(activePointerId)
                 if (idx < 0) return
@@ -1214,6 +1459,7 @@ class DocumentView @JvmOverloads constructor(
         val id = event.getPointerId(idx)
         if (rejected.remove(id)) return
         when (mode) {
+            Mode.MINIMAP -> Unit // handled in onTouchEvent
             Mode.DRAW -> if (id == activePointerId) finishDrawing(true)
             Mode.GESTURE -> {
                 val remaining = fingerIndices(event).filter { it != idx }
@@ -1242,6 +1488,7 @@ class DocumentView @JvmOverloads constructor(
 
     private fun onUp(event: MotionEvent, cancelled: Boolean) {
         when (mode) {
+            Mode.MINIMAP -> Unit // handled in onTouchEvent
             Mode.DRAW -> finishDrawing(!cancelled)
             Mode.HANDLE -> finishHandle(!cancelled)
             Mode.BUTTON -> {
@@ -1347,6 +1594,25 @@ class DocumentView @JvmOverloads constructor(
         clampTransform()
         setGestureBaseline()
         invalidate()
+        zoomListener?.invoke(zoom)
+    }
+
+    /**
+     * In paged mode a scroll ends on a whole page instead of wherever the finger stopped. The move is
+     * a short scroll animation, so it reads as a page turning rather than a jump.
+     */
+    private fun snapToPage() {
+        if (!pagedScroll || pageCount == 0 || pageW <= 0f) return
+        val row = pageIndexAtDocY(docY(viewT + 8f))
+        if (row < 0) return
+        var first = row
+        while (first > 0 && abs(pageTops[first - 1] - pageTops[row]) < 0.01f) first--
+        val target = viewT - (pageTops[first] - pagePad) * zoom
+        val distance = target - ty
+        if (abs(distance) < 1f) return
+        scroller.startScroll(0, ty.roundToInt(), 0, distance.roundToInt(), 240)
+        flinging = true
+        postInvalidateOnAnimation()
     }
 
     private fun fling(vx: Float, vy: Float) {
@@ -1371,10 +1637,15 @@ class DocumentView @JvmOverloads constructor(
         } else if (flinging) {
             flinging = false
             scheduleDetail()
+            snapToPage()
         }
     }
 
     // ---------- Drawing gestures ----------
+
+    private fun stopAutoscrollForTouch() {
+        if (autoscrollSpeed > 0f) setAutoscroll(0f)
+    }
 
     private fun startDrawing(event: MotionEvent, idx: Int, kind: Kind) {
         val x = event.getX(idx)
@@ -1395,7 +1666,7 @@ class DocumentView @JvmOverloads constructor(
             return
         }
 
-        val page = pageIndexAtDocY(docY(y))
+        val page = pageAt(docX(x), docY(y))
         val state = if (page >= 0) pages[page] else null
         if (page < 0 || state == null || !state.loaded) {
             if (page >= 0) requestData(page)
@@ -1863,7 +2134,7 @@ class DocumentView @JvmOverloads constructor(
     /** Fills [selCenters] with TL, TR, BL, BR handle centers and the delete button, in screen pixels. */
     private fun computeSelectionCenters(sel: Selected): Boolean {
         if (sel.page < 0 || sel.page >= pageTops.size || !selectionRect(sel, selRect)) return false
-        val sx = pagePad * zoom + tx
+        val sx = pageLefts[sel.page] * zoom + tx
         val sy = pageTops[sel.page] * zoom + ty
         val l = sx + selRect.left * zoom
         val t = sy + selRect.top * zoom
@@ -2174,7 +2445,7 @@ class DocumentView @JvmOverloads constructor(
     }
 
     private fun tapeButtonCenter(page: Int, tape: TapeData) {
-        val sx = pagePad * zoom + tx
+        val sx = pageLefts[page] * zoom + tx
         val sy = pageTops[page] * zoom + ty
         val left = sx + tape.left * pageW * zoom
         val right = sx + tape.right * pageW * zoom
@@ -2251,6 +2522,7 @@ class DocumentView @JvmOverloads constructor(
 
     private companion object {
         const val MIN_ZOOM = 1f
+        const val MIN_FIT_ZOOM = 0.15f
         const val MAX_ZOOM = 6f
         const val ZOOMED_OUT_MIN = 0.4f
         const val STYLUS_GRACE_MS = 1200L

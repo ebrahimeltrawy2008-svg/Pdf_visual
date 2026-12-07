@@ -30,7 +30,9 @@ data class ThemeSettings(
     val mode: ThemeMode = ThemeMode.SYSTEM,
     val style: ColorStyle = ColorStyle.ORIGINAL,
     val accent: Int = DefaultAccent,
-    val dynamic: Boolean = false
+    val dynamic: Boolean = false,
+    /** Glass panels: translucent surface with a light edge. Off gives the plain panels back. */
+    val glass: Boolean = true
 )
 
 /** The warm brown the app is built around, used until he picks another accent. */

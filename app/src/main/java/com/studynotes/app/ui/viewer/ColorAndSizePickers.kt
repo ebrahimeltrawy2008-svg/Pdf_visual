@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.ColorUtils
 import com.studynotes.app.R
+import com.studynotes.app.ui.components.GlassSurface
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -217,6 +219,7 @@ internal fun ColorShadePopup(
         }
     }
     var alpha by remember { mutableFloatStateOf(startAlpha) }
+    var spectrum by remember { mutableStateOf(false) }
     val minAlpha = 0.1f
     val maxAlpha = if (highlighter) 0.98f else 1f
 
@@ -232,16 +235,37 @@ internal fun ColorShadePopup(
             onDismiss()
         }
     ) {
-        Surface(
+        GlassSurface(
             shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
+            shadowElevation = 10.dp
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                if (highlighter) {
+                // Two ways to pick: the ready-made swatches, or the full spectrum with hex and a
+                // colour taken from the page. The swatches stay the default.
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ColorPickerTab(
+                        label = stringResource(R.string.palette_tab),
+                        selected = !spectrum,
+                        onClick = { spectrum = false }
+                    )
+                    ColorPickerTab(
+                        label = stringResource(R.string.spectrum_tab),
+                        selected = spectrum,
+                        onClick = { spectrum = true }
+                    )
+                }
+                if (spectrum) {
+                    SpectrumPanel(
+                        rgb = rgb,
+                        onPick = { argb ->
+                            rgb = argb and 0xFFFFFF
+                            emit()
+                        }
+                    )
+                } else if (highlighter) {
                     // The highlighter has its own palette: vivid colors only.
                     VividColorGrid(selectedRgb = rgb) { argb ->
                         rgb = argb and 0xFFFFFF
@@ -354,5 +378,22 @@ internal fun SizeEditDialog(
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
             }
         }
+    )
+}
+
+/** One of the two colour-picker modes. */
+@Composable
+private fun ColorPickerTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }

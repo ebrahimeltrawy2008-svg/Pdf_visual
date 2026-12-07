@@ -24,7 +24,11 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 @Immutable
 data class GlassColors(
     val container: Color,
-    val border: Color
+    val border: Color,
+    /** The light sheen along the top edge that makes a translucent panel read as glass. */
+    val highlight: Color = Color.White.copy(alpha = 0.30f),
+    /** False turns every panel back into the plain translucent surface it was before. */
+    val enabled: Boolean = true
 )
 
 val LocalGlassColors = staticCompositionLocalOf {
@@ -128,13 +132,28 @@ fun StudyNotesTheme(
         else -> ThemePalettes.scheme(settings.accent, settings.style, darkTheme)
     }
     // The glass follows the scheme it sits on, so a recoloured app never keeps a warm brown glass.
+    // Glass panels: the surface takes the scheme's own colour at a low alpha, with a light top edge
+    // and a soft sheen, so what is behind it shows through instead of being covered.
+    val glassAlpha = if (darkTheme) 0.58f else 0.66f
     val glass = when {
         fromSystem || settings.style != ColorStyle.ORIGINAL -> GlassColors(
-            container = colorScheme.surface.copy(alpha = if (darkTheme) 0.62f else 0.72f),
-            border = colorScheme.outlineVariant.copy(alpha = 0.55f)
+            container = colorScheme.surface.copy(alpha = glassAlpha),
+            border = colorScheme.outlineVariant.copy(alpha = 0.55f),
+            highlight = Color.White.copy(alpha = if (darkTheme) 0.14f else 0.42f),
+            enabled = settings.glass
         )
-        darkTheme -> GlassColors(container = GlassDark, border = GlassDarkBorder)
-        else -> GlassColors(container = GlassLight, border = GlassLightBorder)
+        darkTheme -> GlassColors(
+            container = GlassDark.copy(alpha = glassAlpha),
+            border = GlassDarkBorder,
+            highlight = Color.White.copy(alpha = 0.14f),
+            enabled = settings.glass
+        )
+        else -> GlassColors(
+            container = GlassLight.copy(alpha = glassAlpha),
+            border = GlassLightBorder,
+            highlight = Color.White.copy(alpha = 0.42f),
+            enabled = settings.glass
+        )
     }
 
     val view = LocalView.current

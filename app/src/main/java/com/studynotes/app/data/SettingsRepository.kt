@@ -61,6 +61,12 @@ class SettingsRepository(context: Context) {
         val AUDIO_BAR = booleanPreferencesKey("audio_bar_enabled")
         val AUDIO_X = floatPreferencesKey("audio_bar_x")
         val AUDIO_Y = floatPreferencesKey("audio_bar_y")
+        val APP_ICON = intPreferencesKey("app_icon")
+        val TRAY_VISIBLE = booleanPreferencesKey("tray_visible")
+        val MINIMAP = booleanPreferencesKey("minimap_visible")
+        val PAGE_VIEW = stringPreferencesKey("page_view_mode")
+        val SCROLL_MODE = stringPreferencesKey("page_scroll_mode")
+        val AUTOSCROLL = floatPreferencesKey("autoscroll_speed")
     }
 
     private val data = store.data.catch { e ->
@@ -138,6 +144,45 @@ class SettingsRepository(context: Context) {
      * so they survive an app restart. Null until saved once. Older entries simply fall back to
      * defaults for fields they don't know.
      */
+    /** Which launcher icon alias is enabled. The enabled alias in the package manager is the truth. */
+    val appIcon: Flow<Int> = data.map { prefs -> prefs[Keys.APP_ICON] ?: 0 }.distinctUntilChanged()
+
+    suspend fun setAppIcon(index: Int) {
+        store.edit { it[Keys.APP_ICON] = index }
+    }
+
+    val trayVisible: Flow<Boolean> = data.map { prefs -> prefs[Keys.TRAY_VISIBLE] ?: true }.distinctUntilChanged()
+
+    suspend fun setTrayVisible(visible: Boolean) {
+        store.edit { it[Keys.TRAY_VISIBLE] = visible }
+    }
+
+    val minimapVisible: Flow<Boolean> = data.map { prefs -> prefs[Keys.MINIMAP] ?: true }.distinctUntilChanged()
+
+    suspend fun setMinimapVisible(visible: Boolean) {
+        store.edit { it[Keys.MINIMAP] = visible }
+    }
+
+    /** SINGLE / TWO_PAGE / COVER. */
+    val pageViewMode: Flow<String> = data.map { prefs -> prefs[Keys.PAGE_VIEW] ?: "SINGLE" }.distinctUntilChanged()
+
+    suspend fun setPageViewMode(mode: String) {
+        store.edit { it[Keys.PAGE_VIEW] = mode }
+    }
+
+    /** VERTICAL / PAGED. */
+    val pageScrollMode: Flow<String> = data.map { prefs -> prefs[Keys.SCROLL_MODE] ?: "VERTICAL" }.distinctUntilChanged()
+
+    suspend fun setPageScrollMode(mode: String) {
+        store.edit { it[Keys.SCROLL_MODE] = mode }
+    }
+
+    val autoscrollSpeed: Flow<Float> = data.map { prefs -> prefs[Keys.AUTOSCROLL] ?: 1f }.distinctUntilChanged()
+
+    suspend fun setAutoscrollSpeed(speed: Float) {
+        store.edit { it[Keys.AUTOSCROLL] = speed }
+    }
+
     val toolSettings: Flow<ToolState?> = data.map { prefs ->
         prefs[Keys.TOOL_STATE]?.let { json ->
             runCatching { gson.fromJson(json, SavedToolSettings::class.java) }.getOrNull()?.toToolState()

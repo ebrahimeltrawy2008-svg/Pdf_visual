@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -175,6 +176,8 @@ fun PdfViewerScreen(
     val exportState by viewModel.exportState.collectAsStateWithLifecycle()
     val edge by settings.toolbarEdge.collectAsStateWithLifecycle(initialValue = ToolbarEdge.TOP)
     val allowZoomOut by settings.allowZoomOut.collectAsStateWithLifecycle(initialValue = false)
+    val trayVisible by settings.trayVisible.collectAsStateWithLifecycle(initialValue = true)
+    val minimapVisible by settings.minimapVisible.collectAsStateWithLifecycle(initialValue = true)
 
     var source by remember { mutableStateOf<PdfPageSource?>(null) }
     var openFailed by remember { mutableStateOf(false) }
@@ -223,6 +226,12 @@ fun PdfViewerScreen(
     var pendingImagePage by remember { mutableIntStateOf(0) }
     var pendingImageX by remember { mutableFloatStateOf(0.5f) }
     var pendingImageY by remember { mutableFloatStateOf(0.5f) }
+    val tray = remember { TrayState() }
+    var zoomPercent by remember { mutableIntStateOf(100) }
+    var scrolling by remember { mutableStateOf(false) }
+    var readingMode by rememberSaveable { mutableStateOf(false) }
+    val autoScrollSetting by settings.autoscrollSpeed.collectAsStateWithLifecycle(initialValue = 1f)
+    var autoScrollSpeed by remember { mutableFloatStateOf(30f) }
 
     // ---- Toolbar docking: drag state and the space reserved for it ----
     val density = LocalDensity.current
@@ -293,6 +302,9 @@ fun PdfViewerScreen(
         }
     }
 
+    LaunchedEffect(minimapVisible, docView) {
+        docView?.setMinimapVisible(minimapVisible)
+    }
     LaunchedEffect(Unit) {
         val quick = settings.quickBarVisible.first()
         val tabs = settings.showFileTabs.first()
@@ -574,6 +586,9 @@ fun PdfViewerScreen(
                 },
                 onViewReady = { view ->
                     view.viewportListener = { viewportTick++ }
+                    view.zoomListener = { zoomPercent = (it * 100f).roundToInt() }
+                    view.autoscrollEndListener = { scrolling = false }
+                    zoomPercent = (view.currentZoom() * 100f).roundToInt()
                     docView = view
                 },
                 onErased = { page, removedStrokes, removedTapes, removedTexts, removedImages, added ->
@@ -619,7 +634,7 @@ fun PdfViewerScreen(
                 insetBottom = insetBottom,
                 modifier = Modifier
                     .fillMaxSize()
-                    .glassBackdrop(blur = glassBlur && showPages)
+                    .glassBackdrop(blur = glassBlur && (showPages || showBookmarks || showStudyPages))
             )
 
             val editor = textEditor
@@ -715,6 +730,41 @@ fun PdfViewerScreen(
                                 val next = remaining.getOrNull(index.coerceIn(0, max(0, remaining.size - 1)))
                                 viewModel.flush()
                                 if (next != null) onSwitchDocument(next) else onBack()
+                            }
+                        }
+                    },
+                    onCloseAll = {
+                        scope.launch {
+                            val ids = openTabIds
+                            ids.forEach { id ->
+                                settings.removeOpenTab(id)
+                                PdfSourceCache.remove(id)
+                            }
+                            viewModel.flush()
+                            onBack()
+                        }
+                    },
+                    onCloseOthers = { keep ->
+                        scope.launch {
+                            openTabIds.filter { it != keep }.forEach { id ->
+                                settings.removeOpenTab(id)
+                                PdfSourceCache.remove(id)
+                            }
+                            if (keep != documentId) {
+                                viewModel.flush()
+                                onSwitchDocument(keep)
+                            }
+                        }
+                    },
+                    onCloseAfter = { from ->
+                        scope.launch {
+                            val ids = openTabIds
+                            val index = ids.indexOf(from)
+                            if (index >= 0) {
+                                ids.drop(index + 1).forEach { id ->
+                                    settings.removeOpenTab(id)
+                                    PdfSourceCache.remove(id)
+                                }
                             }
                         }
                     },
@@ -819,6 +869,78 @@ fun PdfViewerScreen(
 
             // Floating audio controller (Telegram recording or any audio playing on the phone).
             RecordingBarOverlay(containerSize)
+
+            // Zoom and hands-free reading: current level, fit, auto-scroll and reading mode.
+            if (chromeVisible && source != null) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = with(density) { insetRight.toDp() } + 10.dp,
+                            bottom = with(density) { insetBottom.toDp() } + 10.dp
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ReadingControls(
+                        scrolling = scrolling,
+                        speed = autoScrollSpeed,
+                        onToggleScroll = {
+                            val next = !scrolling
+                            scrolling = next
+                            docView?.setAutoscroll(if (next) autoScrollSpeed else 0f)
+                        },
+                        onSpeedChange = { speed ->
+                            autoScrollSpeed = speed
+                            if (scrolling) docView?.setAutoscroll(speed)
+                        },
+                        onEnterReadingMode = {
+                            chromeVisible = false
+                            readingMode = true
+                        }
+                    )
+                    ZoomPill(
+                        percent = zoomPercent,
+                        onZoomIn = { docView?.zoomBy(1.25f) },
+                        onZoomOut = { docView?.zoomBy(0.8f) },
+                        onFitWidth = { docView?.fitWidth() },
+                        onFitPage = { docView?.fitPage() },
+                        onFitHeight = { docView?.fitHeight() }
+                    )
+                }
+            }
+
+            // Reading mode keeps the page alone on screen; this brings the tools back.
+            if (readingMode) {
+                ReadingModeExit(
+                    onExit = {
+                        readingMode = false
+                        chromeVisible = true
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = with(density) { insetTop.toDp() } + 8.dp)
+                )
+            }
+
+            // Clock, countdown, pomodoro and stopwatch in the corner.
+            if (trayVisible && chromeVisible) {
+                TrayBar(
+                    state = tray,
+                    onFinished = { mode ->
+                        val text = context.getString(
+                            if (mode == TrayMode.POMODORO) R.string.tray_pomodoro_done else R.string.tray_timer_done
+                        )
+                        scope.launch { snackbarHostState.showSnackbar(text) }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(
+                            start = with(density) { insetLeft.toDp() } + 10.dp,
+                            top = with(density) { insetTop.toDp() } + 6.dp
+                        )
+                )
+            }
 
             // Customizable quick tools, draggable anywhere.
             if (toolState.quickBarVisible && quickSlots.isNotEmpty()) {

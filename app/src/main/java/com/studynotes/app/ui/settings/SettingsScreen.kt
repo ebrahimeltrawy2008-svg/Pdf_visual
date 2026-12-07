@@ -1,6 +1,7 @@
 package com.studynotes.app.ui.settings
 
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.studynotes.app.BuildFeatures
 import com.studynotes.app.R
 import com.studynotes.app.StudyNotesApp
+import com.studynotes.app.platform.AppIcons
 import com.studynotes.app.ui.theme.AccentSwatches
 import com.studynotes.app.ui.theme.ColorStyle
 import com.studynotes.app.ui.theme.DefaultAccent
@@ -68,6 +71,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     val allowZoomOut by settings.allowZoomOut.collectAsStateWithLifecycle(initialValue = false)
     val showQuick by settings.quickBarVisible.collectAsStateWithLifecycle(initialValue = true)
     val copyFiles by settings.copyFilesOnImport.collectAsStateWithLifecycle(initialValue = true)
+    val appIcon by settings.appIcon.collectAsStateWithLifecycle(initialValue = 0)
+    val trayVisible by settings.trayVisible.collectAsStateWithLifecycle(initialValue = true)
+    val minimapVisible by settings.minimapVisible.collectAsStateWithLifecycle(initialValue = true)
     val app = context.applicationContext as StudyNotesApp
 
     Scaffold(
@@ -113,6 +119,32 @@ fun SettingsScreen(onBack: () -> Unit) {
                         text = label,
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.padding(start = 12.dp)
+                    )
+                }
+            }
+
+            SectionTitle(stringResource(R.string.settings_app_icon))
+            Text(
+                text = stringResource(R.string.settings_app_icon_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AppIconChoices.forEachIndexed { index, res ->
+                    IconChoice(
+                        selected = appIcon == index,
+                        res = res,
+                        label = stringResource(AppIconLabels[index]),
+                        onClick = {
+                            AppIcons.apply(context, index)
+                            scope.launch { settings.setAppIcon(index) }
+                        }
                     )
                 }
             }
@@ -192,6 +224,20 @@ fun SettingsScreen(onBack: () -> Unit) {
                 description = stringResource(R.string.settings_quick_tools_desc),
                 checked = showQuick,
                 onCheckedChange = { scope.launch { settings.setQuickBarVisible(it) } }
+            )
+
+            SwitchRow(
+                title = stringResource(R.string.settings_minimap),
+                description = stringResource(R.string.settings_minimap_desc),
+                checked = minimapVisible,
+                onCheckedChange = { scope.launch { settings.setMinimapVisible(it) } }
+            )
+
+            SwitchRow(
+                title = stringResource(R.string.settings_tray),
+                description = stringResource(R.string.settings_tray_desc),
+                checked = trayVisible,
+                onCheckedChange = { scope.launch { settings.setTrayVisible(it) } }
             )
 
             SwitchRow(
@@ -286,5 +332,52 @@ private fun SwitchRow(
             )
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** The launcher icon choices, in the same order as the aliases in the manifest (AppIcons.kt). */
+private val AppIconChoices = listOf(
+    R.mipmap.ic_launcher,
+    R.mipmap.ic_icon_1,
+    R.mipmap.ic_icon_2,
+    R.mipmap.ic_icon_3,
+    R.mipmap.ic_icon_4,
+    R.mipmap.ic_icon_5,
+    R.mipmap.ic_icon_6,
+    R.mipmap.ic_icon_7
+)
+
+private val AppIconLabels = listOf(
+    R.string.icon_classic,
+    R.string.icon_teal,
+    R.string.icon_plum,
+    R.string.icon_forest,
+    R.string.icon_clay,
+    R.string.icon_ochre,
+    R.string.icon_graphite,
+    R.string.icon_rose
+)
+
+@Composable
+private fun IconChoice(selected: Boolean, res: Int, label: String, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(
+            painter = painterResource(res),
+            contentDescription = label,
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .then(
+                    if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                    else Modifier
+                )
+                .clickable(onClick = onClick)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
     }
 }

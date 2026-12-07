@@ -22,6 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,8 +70,12 @@ fun FileTabsBar(
     onSelect: (Long) -> Unit,
     onClose: (Long) -> Unit,
     onReorder: (List<Long>) -> Unit,
+    onCloseAll: () -> Unit = {},
+    onCloseOthers: (Long) -> Unit = {},
+    onCloseAfter: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     val shape: Shape = if (roundBottom) RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp) else RectangleShape
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -187,6 +194,47 @@ fun FileTabsBar(
                             contentDescription = stringResource(R.string.close_tab),
                             tint = content,
                             modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+            item(key = "tab-menu") {
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable { menuOpen = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.tab_menu),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.tab_close_all)) },
+                            onClick = {
+                                menuOpen = false
+                                onCloseAll()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.tab_close_others)) },
+                            onClick = {
+                                menuOpen = false
+                                onCloseOthers(activeId)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.tab_close_after)) },
+                            onClick = {
+                                menuOpen = false
+                                onCloseAfter(activeId)
+                            }
                         )
                     }
                 }
